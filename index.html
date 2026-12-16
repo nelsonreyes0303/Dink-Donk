@@ -35,6 +35,7 @@ window.addEventListener("error",function(e){
     --nov:#eab35f; --nov-soft:#392c12;
     --int:#8fbf6e; --int-soft:#20331a;
     --hi:#c39bf2; --hi-soft:#2c2340;
+    --adv:#f08a7a; --adv-soft:#3f201c;
     --accent:#e8dfc4; --accent-h:#f4ecd6; --ink:#1f3326;
     --headerbg:rgba(19,32,26,.82);
     --danger:#f27070; --win:#f4c542; --gold:#f0b84a;
@@ -160,8 +161,8 @@ window.addEventListener("error",function(e){
 
   /* level chips */
   .chip{font-size:.6rem;font-weight:800;text-transform:uppercase;letter-spacing:.4px;padding:2px 6px;border-radius:6px;flex:none}
-  .chip.beg{background:var(--beg-soft);color:var(--beg)} .chip.int{background:var(--int-soft);color:var(--int)} .chip.nov{background:var(--nov-soft);color:var(--nov)} .chip.hi{background:var(--hi-soft);color:var(--hi)}
-  .badge.mix{background:#2f3a2a;color:#cfe1b5} .badge.nov{background:var(--nov-soft);color:var(--nov)} .badge.hi{background:var(--hi-soft);color:var(--hi)}
+  .chip.beg{background:var(--beg-soft);color:var(--beg)} .chip.int{background:var(--int-soft);color:var(--int)} .chip.nov{background:var(--nov-soft);color:var(--nov)} .chip.hi{background:var(--hi-soft);color:var(--hi)} .chip.adv{background:var(--adv-soft);color:var(--adv)}
+  .badge.mix{background:#2f3a2a;color:#cfe1b5} .badge.nov{background:var(--nov-soft);color:var(--nov)} .badge.hi{background:var(--hi-soft);color:var(--hi)} .badge.adv{background:var(--adv-soft);color:var(--adv)}
 
   /* courts — auto-fit so cards stretch to fill the main column (no dead gap at 67%/ultrawide) */
   .courts{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));margin-bottom:22px}
@@ -318,6 +319,7 @@ window.addEventListener("error",function(e){
   .pill.sel.nov{background:var(--nov-soft);border-color:var(--nov);color:var(--nov)}
   .pill.sel.int{background:var(--int-soft);border-color:var(--int);color:var(--int)}
   .pill.sel.hi{background:var(--hi-soft);border-color:var(--hi);color:var(--hi)}
+  .pill.sel.adv{background:var(--adv-soft);border-color:var(--adv);color:var(--adv)}
   .pill.sel.bench{background:#2a2f36;border-color:#3a4652;color:var(--txt)}
   .pill.chk{border-color:var(--accent);color:var(--accent);flex:none}
   .pill.chk.sel{background:var(--int-soft);border-color:var(--int);color:var(--int)}
@@ -764,6 +766,7 @@ window.addEventListener("error",function(e){
     --nov:#c07a1e; --nov-soft:#f7e6cd;
     --int:#5a7d4c; --int-soft:#dcebcf;
     --hi:#7c4fd0; --hi-soft:#e9e0fb;
+    --adv:#b5382b; --adv-soft:#f9dcd7;
     --accent:#2f5a3a; --accent-h:#3a6b47; --ink:#efe9d8;
     --headerbg:rgba(249,245,234,.86);
     --danger:#c94b4b; --win:#a86f14; --gold:#b8842a;
@@ -1146,6 +1149,22 @@ window.addEventListener("error",function(e){
     <div class="modalfoot">
       <button class="btn-ghost btn-sm" data-upclose>Cancel</button>
       <button class="btn-accent btn-sm" id="upSave" style="margin-left:auto">Save</button>
+    </div>
+  </div>
+</div>
+
+<div id="startModal" class="modal ask-modal hidden" role="dialog" aria-modal="true" aria-labelledby="startTitle">
+  <div class="modalcard">
+    <div class="modalhead"><b id="startTitle">Start open play</b><button class="btn-ghost btn-sm" data-startclose>Close</button></div>
+    <div class="modalbody up-form">
+      <label for="startRsvp">From a Reclub link</label>
+      <input id="startRsvp" type="url" placeholder="Paste the Reclub link" autocomplete="off" spellcheck="false">
+      <p class="hint" id="startHint"></p>
+      <p class="hint" id="startErr" style="color:#e05252"></p>
+      <button class="btn-accent" id="startReclub" style="width:100%;margin-top:6px">Start from Reclub</button>
+      <label style="margin-top:20px">Or a manual open play</label>
+      <button class="btn" id="startManual" style="width:100%">Start a manual open play</button>
+      <p class="hint">Keeps the roster as it is — add, paste or check players in yourself.</p>
     </div>
   </div>
 </div>
@@ -1727,12 +1746,16 @@ function chip(id){const p=P(id);if(!showCats())return"";const p2=P(id);if(!p2||!
 
 /* Queue order = fewest games first, then the exact order players were added/returned.
    No randomization — the queue array IS the order (stable sort), and only Shuffle randomizes. */
-/* How many groups at the head of the queue are held exactly as they are.
-   A pinned group guarantees the next court to free up gets the four it was promised, so you need one per
-   court that could free up while another is still playing — that is one fewer than the number of courts.
+/* How many groups at the head of the queue are held exactly as they are: Next up and Group 2 (just Next up on
+   two courts). A pinned group guarantees the court it goes to gets the four it was promised. It used to be one
+   fewer than the courts, but on four or five courts that fixed each group three or four games ahead: the moment
+   the four off one court had rested, before anyone else they could play with had, so the rest rule sent the same
+   four back on together (65 times a night on simulated 40-player, 5-court nights; 11 with two fixed, waits the
+   same). The groups after Group 2 are the plan and are formed again as they move up.
    With a single court nothing is pinned: there is no second court to protect against, and pinning would
    freeze the whole queue and make the same four replay each other. */
-function pinnedGroups(){ return Math.max(0, (state.courts||[]).length - 1); }
+const MAX_FIXED_GROUPS=2;
+function pinnedGroups(){ return Math.min(MAX_FIXED_GROUPS, Math.max(0, (state.courts||[]).length - 1)); }
 function keepFront(){ return pinnedGroups()*4; }
 /* The wait clock measures time since a player's last game, so only finishing one restarts it. Joining the
    queue just starts it the first time; being benched and brought back, or having a game cancelled, leaves
@@ -1778,15 +1801,34 @@ function repeatGames(ids){
   (state.log||[]).forEach((g,i)=>{ if(fourKey([...g.w,...g.l].map(x=>x.id))===key) out.push(i+1); });
   return out;
 }
+/* Games tonight in which exactly three of these four were on court together, oldest first: [{n, ids, last}], where
+   last means it was the most recent game for all three (they would walk straight back on together). */
+function trioGames(ids){
+  if(!ids || ids.length!==4) return [];
+  const set=new Set(ids), lastG={}, out=[];
+  (state.log||[]).forEach((g,i)=>[...g.w,...g.l].forEach(x=>{ if(set.has(x.id)) lastG[x.id]=i; }));
+  (state.log||[]).forEach((g,i)=>{ const inG=[...g.w,...g.l].map(x=>x.id).filter(id=>set.has(id));
+    if(inG.length===3) out.push({n:i+1, ids:inG, last:inG.every(id=>lastG[id]===i)}); });
+  return out;
+}
 function repeatNote(grp){
   const gid=P(grp[0])&&P(grp[0]).grp;
   if(gid && grp.every(id=>P(id)&&P(id).grp===gid)) return "";      // they chose to play again
+  const tip=' title="Drag a player in or out to change the mix."';
   const hits=repeatGames(grp);
-  if(!hits.length) return "";
-  const shown=hits.slice(-3).join(", #");
-  const label=hits.length===1 ? "Same four as game #"+hits[0]
-    : "These four already played "+hits.length+"\u00d7 (game"+(hits.length>1?"s":"")+" #"+shown+")";
-  return '<div class="qrepeat" title="Drag a player in or out to change the mix.">\u26a0 '+esc(label)+'</div>';
+  if(hits.length){
+    const shown=hits.slice(-3).join(", #");
+    const label=hits.length===1 ? "Same four as game #"+hits[0]
+      : "These four already played "+hits.length+"\u00d7 (game"+(hits.length>1?"s":"")+" #"+shown+")";
+    return '<div class="qrepeat"'+tip+'>\u26a0 '+esc(label)+'</div>';
+  }
+  // three of the four have shared a court tonight: the game they just came off counts most, else the latest
+  const trios=trioGames(grp); if(!trios.length) return "";
+  const t=trios.find(x=>x.last) || trios[trios.length-1];
+  const names=t.ids.map(nm), who=names.slice(0,-1).join(", ")+" and "+names[names.length-1];
+  const label=(t.last ? who+" just played together (game #"+t.n+")" : who+" were on court together in game #"+t.n)
+    +(trios.length>1 ? " \u00b7 three of these four have shared a court "+trios.length+"\u00d7 tonight" : "");
+  return '<div class="qrepeat"'+tip+'>\u26a0 '+esc(label)+'</div>';
 }
 function coplayCount(){ const m={}; (state.log||[]).forEach(g=>{ const all=[...g.w,...g.l].map(x=>x.id);
   for(let i=0;i<all.length;i++)for(let j=i+1;j<all.length;j++){ const k=[all[i],all[j]].sort().join("|"); m[k]=(m[k]||0)+1; } }); return m; }
@@ -1819,7 +1861,7 @@ function autoGroupFrom(list, cop){
 }
 function queueSig(){ return state.queue.slice().sort().join("|"); }
 function manualActive(){ return state.manualSig===queueSig(); }      // true right after a drag, until the players in the queue change
-/* Groups follow your queue order. Normally they respect the level ladder (Beg↔Nov↔L.Int↔H.Int, adjacent only).
+/* Groups follow your queue order. Normally they respect the level ladder (Beg↔Nov↔L.Int↔H.Int↔Adv, adjacent only).
    A manual drag flags an override so that arrangement is honored even across non-adjacent tiers. */
 function queueGroups(){
   const man=manualActive();
@@ -1952,6 +1994,67 @@ function rebalanceTail(){
     return null;
   };
   const fillAny=(grp,avail)=>fill(grp,avail,false) || fill(grp,avail,true);   // High Int + Novice vs High Int + Novice only as a last resort
+  /* Variety for Next up and Group 2. pickSlotGroup's group (g0) settles who is owed this game: rested players first,
+     as few just off court as possible, the most owed player who can play first in line. The four who come off a court
+     together have the same games and the same wait, so g0 is often them again. Here a player in g0 may be traded
+     only for one just as owed: no more games, and waited no more than FRESH_SLACK_MIN less than the one traded out
+     (REUNION_SLACK_MIN only to stop three off one court walking straight back on together). The most owed player
+     always stays, a long waiter (LONG_WAIT_MIN) gives way only to someone at least as owed, and nobody left out may
+     be owed the seat by more than that. Among those groups it takes the fewest earlier games with the same four, then
+     with three of the four, then the fewest pairs who have played together tonight; a tie keeps g0. A play-again
+     four, wait relief (Nov + HI vs LI + LI) and High Int + Novice vs High Int + Novice are kept as picked. The group
+     is written to the front of the line, so queueGroups() forms the same one. Measured on simulated nights of 30 to
+     50 players (dev/queue-check.html). */
+  const logIds=(state.log||[]).map(x=>[...x.w,...x.l].map(n=>n.id));
+  const slotVariety=(g0, avail, ready)=>{
+    const flat=us=>[].concat(...us.map(u=>u.ids)), span=ids=>{ const ix=ids.map(levelOf); return Math.max(...ix)-Math.min(...ix); };
+    const plain=ids=>levelsOK(ids) && span(ids)<=1;
+    const ids0=flat(g0);
+    if(g0.some(u=>u.four) || ids0.length!==4 || !plain(ids0)) return g0;
+    const in0=new Set(ids0), anchor=g0[0], now=Date.now(), idx=new Map(avail.map((u,i)=>[u,i]));
+    const eg=effGames, ws=waitSince, longW=id=>now-ws(id)>=LONG_WAIT_MIN*60000;
+    // may player u take the seat of player v? (no more games; waited at most `slack` less; a long waiter only for someone at least as owed)
+    const mayTake=(u,v,slack)=> eg(u)<eg(v) || (eg(u)===eg(v) && ws(u)<=ws(v)+(longW(v)?0:slack*60000));
+    const uG=u=>Math.min(...u.ids.map(eg)), uW=u=>Math.min(...u.ids.map(ws));
+    const unitMayTake=(u,x,slack)=> uG(u)<uG(x) || (uG(u)===uG(x) && uW(u)<=uW(x)+(now-uW(x)>=LONG_WAIT_MIN*60000?0:slack*60000));
+    const pool=avail.filter(u=>u!==anchor && !u.four && u.ids.every(id=>ready(id) || in0.has(id)));   // the same players just off court as g0, no others
+    const G=Math.max(...ids0.map(eg));
+    const score=ids=>{ const set=new Set(ids); let same=0, trio=0, pairs=0;
+      logIds.forEach(g=>{ const k=g.filter(id=>set.has(id)).length; if(k===4) same++; else if(k===3) trio++; });
+      for(let i=0;i<4;i++) for(let j=i+1;j<4;j++) pairs+=cop[[ids[i],ids[j]].sort().join("|")]||0;
+      return [same,trio,pairs]; };
+    const straightBack=ids=>{ const n={}; ids.forEach(id=>{ if(id in lastG) n[lastG[id]]=(n[lastG[id]]||0)+1; }); return Object.values(n).some(k=>k>=3); };
+    const better=(a,b)=>{ for(let i=0;i<a.length;i++){ if(a[i]!==b[i]) return a[i]<b[i]; } return false; };
+    const best=(slack, mustBreakUp)=>{
+      const cutW=Math.max(...ids0.filter(id=>eg(id)===G).map(ws));
+      const near=new Set(pool.filter(u=>!in0.has(u.ids[0]) && plain(anchor.ids.concat(u.ids)) && u.ids.every(id=>eg(id)<G || (eg(id)===G && ws(id)<=cutW+slack*60000))).slice(0,20));
+      const win=pool.filter(u=>in0.has(u.ids[0]) || near.has(u));   // g0's players and the 20 most owed who could take a seat
+      let top=null;
+      const consider=us=>{
+        const ids=flat(us); if(ids.length!==4 || !plain(ids)) return;
+        if(mustBreakUp && straightBack(ids)) return;
+        const add=ids.filter(id=>!in0.has(id)), out=ids0.filter(id=>!ids.includes(id));
+        if(add.length){                                         // each player traded in is about as owed as the one traded out
+          const byOwed=(a,b)=>eg(a)-eg(b) || ws(a)-ws(b);
+          add.sort(byOwed); out.sort(byOwed);
+          if(add.some((u,i)=>!mayTake(u,out[i],slack))) return;
+          // nobody left out who could take a seat here is owed it by more than the slack
+          for(const u of us){ if(u===anchor) continue;
+            for(const x of pool){ if(us.includes(x) || x.ids.length!==u.ids.length || unitMayTake(u,x,slack)) continue;
+              if(plain(ids.filter(id=>!u.ids.includes(id)).concat(x.ids))) return; } }
+        }
+        const s=score(ids).concat(us.map(u=>idx.get(u)).sort((a,b)=>a-b));   // a tie goes to the one most in line order (g0)
+        if(!top || better(s,top.s)) top={us,s};
+      };
+      const pick=(us,from,n)=>{ if(n===4){ consider(us); return; } for(let i=from;i<win.length;i++){ const u=win[i]; if(n+u.ids.length<=4) pick(us.concat([u]),i+1,n+u.ids.length); } };
+      pick([anchor],0,anchor.ids.length);
+      return top;
+    };
+    let r=best(FRESH_SLACK_MIN,false);
+    if(!r) return g0;
+    if(straightBack(flat(r.us))){ const r2=best(REUNION_SLACK_MIN,true); if(r2) r=r2; }
+    return r.us.slice().sort((a,b)=>idx.get(a)-idx.get(b));
+  };
   // The next groups to be fixed (Next up / Group 2, whichever are not held yet) take rested players first and as few
   // players just off court as a legal group needs (pickSlotGroup), so they match what queueGroups() shows.
   const lastEnd={}; (state.log||[]).forEach(x=>[...x.w,...x.l].forEach(n=>{ lastEnd[n.id]=Math.max(lastEnd[n.id]||0, x.t||0); }));
@@ -1967,6 +2070,7 @@ function rebalanceTail(){
       const order=[].concat(...avail.map(u=>u.ids)), endsNow=id=>lastEnd[id]&&now-lastEnd[id]<REST_MIN*60000;
       const g=pickSlotGroup(order, id=>!endsNow(id), lastEnd);
       if(g){ grp=avail.filter(u=>u.ids.some(id=>g.includes(id))); if([].concat(...grp.map(u=>u.ids)).length!==4) grp=null; }
+      if(grp) grp=slotVariety(grp, avail, id=>!endsNow(id));   // among groups just as fair, the one that repeats the least
     }
     if(!grp){
       const a=avail[0];
@@ -2108,22 +2212,23 @@ function pairToggle(id){
   if(!selPair){ selPair=id; render(); toast("Tap 🔗 on their partner to link them"); return; }
   if(selPair===id){ selPair=null; render(); return; }
   const a=selPair; pairOff(a); pairOff(id); P(a).partner=id; P(id).partner=a; selPair=null;
-  // A fixed High Int + Novice game cannot keep two of the same level as a pair: they would be one team. It re-forms.
-  state.frontPinned=(state.frontPinned||[]).filter(g=>!(g.includes(a)&&g.includes(id)) || levelsOK(g) || mixOK(g));
+  // A pair plays on one team, so a fixed group holding only one of the two, or one the pair makes illegal (two of
+  // the same level in High Int + Novice, or any pair in the wait-relief game), is re-formed.
+  state.frontPinned=(state.frontPinned||[]).filter(g=>{ const ha=g.includes(a), hb=g.includes(id); return ha!==hb ? false : (!ha || levelsOK(g) || mixOK(g)); });
   audit("pairLink", nmsafe(a)+" + "+nmsafe(id));
   const bad=Math.abs(levelOf(a)-levelOf(id))>1;
   commit(); toast(bad?"Paired — heads up: their levels can't share a game, adjust one":"Paired for the session: "+nm(a)+" & "+nm(id));
 }
 
 function take(list,idx){ const g=idx.map(i=>list[i]); for(let k=idx.length-1;k>=0;k--)list.splice(idx[k],1); return g; }
-const LVLS=['beginner','novice','lowint','highint'];               // ladder: only adjacent tiers may mix
+const LVLS=['beginner','novice','lowint','highint','advanced'];   // ladder: only adjacent tiers may mix
 const ROSTER_SORTS=["name","level","nolevel","out","in","time"];   // what the roster dropdown may hold; every one is a sort, never a filter
-function lvlIdx(l){ return LVLS.indexOf(l); }                       // Beg 0 · Nov 1 · Low Int 2 · High Int 3
+function lvlIdx(l){ return LVLS.indexOf(l); }                       // Beg 0 · Nov 1 · Low Int 2 · High Int 3 · Advanced 4
 function levelOf(id){ return lvlIdx(P(id).level); }
-function lvlCls(l){ return {beginner:'beg',novice:'nov',lowint:'int',highint:'hi'}[l]||''; }
-function lvlAbbr(l){ return {beginner:'B',novice:'N',lowint:'LI',highint:'HI'}[l]||''; }
-function lvlName(l){ return {beginner:'Beginner',novice:'Novice',lowint:'Low Int',highint:'High Int'}[l]||''; }
-function lvlShort(l){ return {beginner:'Beg',novice:'Nov',lowint:'L.Int',highint:'H.Int'}[l]||''; }
+function lvlCls(l){ return {beginner:'beg',novice:'nov',lowint:'int',highint:'hi',advanced:'adv'}[l]||''; }
+function lvlAbbr(l){ return {beginner:'B',novice:'N',lowint:'LI',highint:'HI',advanced:'ADV'}[l]||''; }
+function lvlName(l){ return {beginner:'Beginner',novice:'Novice',lowint:'Low Int',highint:'High Int',advanced:'Advanced'}[l]||''; }
+function lvlShort(l){ return {beginner:'Beg',novice:'Nov',lowint:'L.Int',highint:'H.Int',advanced:'Adv'}[l]||''; }
 function seatsLabel(ids){
   const set=[...new Set(ids.map(id=>P(id).level))].sort((a,b)=>lvlIdx(a)-lvlIdx(b));
   return set.map(lvlShort).join(" / ");
@@ -2718,7 +2823,7 @@ async function endOP(){
   audit("endOpenPlay", state.history[0]?state.history[0].name+" · "+state.history[0].games+" games":"", sid);
   commit(); openSessionPage(sid); openPodium(sid); toast("Open play ended — saved to history");
 }
-async function toggleOP(){ if(!(await requireAdmin())) return; state.session.active ? endOP() : startOP(); }
+async function toggleOP(){ if(!(await requireAdmin())) return; state.session.active ? endOP() : openStartChooser(); }
 let undoStack=[];
 function pushUndo(withHistory){ try{ const snap={players:state.players,queue:state.queue,courts:state.courts,games:state.games,log:state.log||[],manualSig:state.manualSig||null,challenge:state.challenge,locked:state.locked}; if(withHistory) snap.history=state.history||[]; undoStack.push(JSON.stringify(snap)); if(undoStack.length>50)undoStack.shift(); }catch(e){} }
 function undo(){
@@ -2949,6 +3054,10 @@ async function addRsvpToRoster(ev){
   try{ j=await api("rsvp",{id:ev.id}); }
   catch(e){ console.warn(e); toast("Could not reach the website — add the players by hand"); return; }
   if(!j.ok){ toast((j.error||"Could not read the RSVP page")+" — the roster is unchanged, add the players by hand"); return; }
+  applyRsvpNames(j);
+}
+/* Make the RSVP page's confirmed players tonight's roster ({names, guests, total} from api rsvp or rsvpLookup). */
+function applyRsvpNames(j){
   const names=Array.isArray(j.names)?j.names:[];
   if(!names.length){ toast("No confirmed names on the RSVP page — add the players by hand"); return; }
   /* The RSVP list IS tonight's attendance, so it replaces the roster rather than piling on top of it.
@@ -2988,6 +3097,45 @@ async function addRsvpToRoster(ev){
     +(dropped?" · "+dropped+" from last time removed":"")
     +(missing?" · "+missing+" of "+total+" had no name on the page":"")
     +(guests?" · "+guests+" guest"+(guests===1?"":"s")+" noted":""));
+}
+/* ---------- starting an open play: from a Reclub link, or by hand ----------
+   Open courts and ▶ Start open play ask which. A Reclub link makes its confirmed players tonight's roster (the
+   same as a scheduled open play's Start), pre-filled with today's scheduled open play when it has a link. A link
+   that belongs to a scheduled open play starts that one, so its card shows it running. A manual open play keeps
+   the roster as it is. */
+function todaysScheduled(){
+  const a=new Date(); a.setHours(0,0,0,0); const b=new Date(a); b.setDate(a.getDate()+1);
+  return upcomingAll.find(ev=>ev.rsvp && ev.d>=a && ev.d<b) || null;
+}
+function openStartChooser(){
+  const m=$("startModal"); if(!m){ startOP(); return; }
+  const ev=todaysScheduled();
+  $("startRsvp").value=ev?ev.rsvp:""; $("startErr").textContent="";
+  $("startHint").textContent = !server.on ? "Reading a Reclub link needs the website — start a manual open play here."
+    : ev ? "Today's scheduled open play: "+ev.title+". Its confirmed players become tonight's roster; regulars keep their category."
+    : "Its confirmed players become tonight's roster; regulars keep their category.";
+  $("startRsvp").disabled=$("startReclub").disabled=!server.on;
+  m.classList.remove("hidden");
+  setTimeout(()=>{ if(server.on) $("startRsvp").focus(); },40);
+}
+function closeStartChooser(){ const m=$("startModal"); if(m) m.classList.add("hidden"); }
+async function startFromReclub(){
+  const url=$("startRsvp").value.trim(), err=$("startErr"), btn=$("startReclub");
+  if(!/^https:\/\//i.test(url)){ err.textContent="Paste the full Reclub link — it starts with https://"; return; }
+  const ev=upcomingAll.find(x=>x.rsvp && x.rsvp.trim()===url);
+  if(ev){ closeStartChooser(); await startFromUpcoming(ev.id); return; }
+  err.textContent="Reading the link…"; btn.disabled=true;
+  let j;
+  try{ j=await api("rsvpLookup",{url}); }catch(e){ console.warn(e); j={ok:false,error:"Could not reach the website"}; }
+  btn.disabled=false;
+  if(!j.ok){ err.textContent=(j.error||"Could not read that page")+". Check the link, or start a manual open play."; return; }
+  if(!(Array.isArray(j.names)&&j.names.length)){ err.textContent="No confirmed players on that page yet. Check the link, or start a manual open play."; return; }
+  closeStartChooser();
+  const d=(j.start && upDate({start:j.start})) || new Date();
+  await startOP({name:"Open play — "+d.toLocaleDateString([], {month:"short",day:"numeric",year:"numeric"})+(j.venue?" · "+j.venue:"")});
+  if(state.session&&state.session.active&&Date.now()-state.session.startedAt<60000){   // started now, not cancelled at the name prompt
+    audit("reclubLink", url); applyRsvpNames(j);
+  }
 }
 async function startFromUpcoming(id){
   const ev=upcomingAll.find(x=>String(x.id)===String(id));
@@ -3117,6 +3265,7 @@ document.addEventListener("click",e=>{
   const st=e.target.closest("[data-upstart]"); if(st){ if(!isAdmin()){ toast("Admin only"); return; } startFromUpcoming(st.dataset.upstart); }
 });
 document.addEventListener("keydown",e=>{ if($("upModal")&&!$("upModal").classList.contains("hidden")&&e.key==="Escape") closeUpModal(); });
+document.addEventListener("keydown",e=>{ if($("startModal")&&!$("startModal").classList.contains("hidden")&&e.key==="Escape") closeStartChooser(); });
 /* Top three with at least one game get a medal and a podium row tint. */
 /* ---------- places ----------
    The same record earns the same place, and the next record skips the places already used: 1, 1, 3, 3, 5.
@@ -3526,9 +3675,8 @@ async function landingPlay(){
 }
 async function enterAdminPlay(){
   if(!(await requireAdmin())) return;
-  hideLanding(); hideHistoryPages();
-  if(state.session&&state.session.active){ render(); toast("Continuing open play"); return; }
-  await startOP();
+  if(state.session&&state.session.active){ hideLanding(); hideHistoryPages(); render(); toast("Continuing open play"); return; }
+  await startOP();                                      // Run manual open play: by hand, no Reclub link (▶ Start open play asks which)
 }
 
 
@@ -3609,7 +3757,7 @@ function renderCourts(){
     }else{
       const g=preview.shift();                   // distinct preview per open court
       let inner;
-      if(g){ inner=`<p>Next up${showCats()?' · <b>'+seatsLabel(g)+'</b>':''}: ${esc(g.map(nm).join(", "))}</p>`+(isAdmin()?`<button class="btn-accent" data-start="${c.id}" style="padding:12px 22px">Start game</button>`:""); }
+      if(g){ inner=`<p>Next up${showCats()?' · <b>'+seatsLabel(g)+'</b>':''}: ${esc(g.map(nm).join(", "))}</p>`+(isAdmin()?repeatNote(g):"")+(isAdmin()?`<button class="btn-accent" data-start="${c.id}" style="padding:12px 22px">Start game</button>`:""); }
       else if(strandable){ inner=`<p>No same-tier group can form — <b>${gq.leftovers.length}</b> players are stuck waiting.</p>`+(isAdmin()?`<button class="btn-accent" data-startmix="${c.id}" style="padding:12px 22px">⤢ Start mixed-tier game</button>`:""); }
       else{ inner=`<p>Waiting for 4 players in the queue</p>`+(isAdmin()?`<button class="btn-accent" disabled style="padding:12px 22px">Start game</button>`:""); }
       body=`<div class="cidle">${inner}</div>
@@ -3671,9 +3819,9 @@ function renderRoster(){
   // Every choice is a sort: nobody is hidden, the group you asked for just comes first (A–Z inside each group).
   // Only the search box narrows the list, so a name you can see on the leaderboard is always findable here.
   const s=state.sort;
-  const rung=id=>{ const l=P(id).level; return l?lvlIdx(l):LVLS.length; };               // no category sits after the four tiers
+  const rung=id=>{ const l=P(id).level; return l?lvlIdx(l):LVLS.length; };               // no category sits after the five tiers
   ids.sort((a,b)=>{const A=P(a),B=P(b);
-    if(s==="level") return rung(a)-rung(b) || A.name.localeCompare(B.name);              // Category: Beginner up to High Int, then no category
+    if(s==="level") return rung(a)-rung(b) || A.name.localeCompare(B.name);              // Category: Beginner up to Advanced, then no category
     if(s==="nolevel") return (!!A.level)-(!!B.level) || A.name.localeCompare(B.name);    // No category first, then the rest
     if(s==="out") return (A.in?1:0)-(B.in?1:0) || A.name.localeCompare(B.name);          // Not checked in first: who is still to arrive
     if(s==="in") return (B.in?1:0)-(A.in?1:0) || A.name.localeCompare(B.name);           // Checked in first: who is here tonight
@@ -3692,7 +3840,7 @@ function renderRoster(){
   }
   el.innerHTML=ids.map(id=>{
     const p=P(id), court=onCourt(id);
-    // Bench sits beside the name; the four tiers wrap onto their own line below.
+    // Bench sits beside the name; the five tiers wrap onto their own line below.
     // With categories hidden (or for a non-admin) the row shows one read-only status pill instead.
     const editTiers = isAdmin() && !state.hideTiers;
     const tiers = !editTiers ? "" : `<div class="pills">
@@ -3700,6 +3848,7 @@ function renderRoster(){
            <button class="pill nov ${p.level==='novice'?'sel':''}" data-set="${id}:novice">Nov</button>
            <button class="pill int ${p.level==='lowint'?'sel':''}" data-set="${id}:lowint">L.Int</button>
            <button class="pill hi ${p.level==='highint'?'sel':''}" data-set="${id}:highint">H.Int</button>
+           <button class="pill adv ${p.level==='advanced'?'sel':''}" data-set="${id}:advanced">Adv</button>
          </div>`;
     // With categories hidden they go here too. Bench still shows — that is availability, not a category.
     const benchEl = editTiers
@@ -4104,6 +4253,10 @@ $("ciModal").addEventListener("click",e=>{ if(e.target===$("ciModal")) closeCiBo
 $("playerModal").addEventListener("click",e=>{ if(e.target===$("playerModal")) closePlayer(); });
 $("landingAdmin").addEventListener("click",()=>adminLogin());
 if($("landingPlayBtn")) $("landingPlayBtn").addEventListener("click",landingPlay);
+if($("startReclub")) $("startReclub").addEventListener("click",startFromReclub);
+if($("startManual")) $("startManual").addEventListener("click",()=>{ closeStartChooser(); startOP(); });
+if($("startRsvp")) $("startRsvp").addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); startFromReclub(); } });
+document.addEventListener("click",e=>{ if(e.target.closest("[data-startclose]") || e.target.id==="startModal") closeStartChooser(); });
 if($("landingLive")) $("landingLive").addEventListener("click",openLiveSession);
 $("landingHistory").addEventListener("click",openHistory);
 $("themeBtn").addEventListener("click",()=>{ state.theme=state.theme==="light"?"dark":"light"; save(); applyTheme(); const tb=$("homeThemeBtn"); if(tb) tb.textContent=state.theme==="light"?"☀️":"🌙"; });
